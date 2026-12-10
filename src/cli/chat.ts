@@ -19,6 +19,7 @@ export async function runTerminalChat() {
   console.log(`======================================================`);
 
   // 1. Check if daemon is running
+  const chatToken = process.env.PIAGENT_CHAT_TOKEN?.trim() || undefined;
   let isDaemonRunning = false;
   try {
     const res = await fetch(`${serverUrl}/health`, { signal: AbortSignal.timeout(1000) });
@@ -199,6 +200,8 @@ export async function runTerminalChat() {
           body: JSON.stringify({
             messages: conversationHistory,
             stream: true,
+            // Caller token forwarded to the MCP gateway so tools load for this operator.
+            ...(chatToken ? { token: chatToken } : {}),
           }),
           signal: activeAbortController.signal,
         });
