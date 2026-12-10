@@ -44,7 +44,8 @@ export async function createApp(configOverride?: Partial<Config>): Promise<AppCo
   const eventBroker = new AgentEventBroker();
   const messageBus = new AgentMessageBus(eventBroker);
   const registry = new AgentRegistry(config.agentsFilePath, messageBus, eventBroker);
-  const sessionManager = new AgentSessionManager(ollamaClient, scheduler, mcpBridge, eventBroker);
+  const toolExecution = process.env.PIAGENT_TOOL_EXECUTION === 'all' ? 'all' : 'off';
+  const sessionManager = new AgentSessionManager(ollamaClient, scheduler, mcpBridge, eventBroker, { toolExecution });
 
   // 2. Register HTTP & SSE routes
   registerAgentRoutes(app, registry, sessionManager, messageBus);
