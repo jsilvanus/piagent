@@ -18,16 +18,53 @@ export interface RunTurnResult {
   done: boolean;
 }
 
+export interface SessionOptions {
+  /**
+   * 'off' (default): tools are offered to the model and calls are logged, but never executed.
+   * 'all': tool calls the agent is allowed to make are executed against the MCP gateway.
+   */
+  toolExecution?: 'off' | 'all';
+}
+
+/** True when `name` matches an allowlist entry: exact name, or a prefix ending in '*' (e.g. "cameras:*"). */
+export function toolMatches(name: string, patterns: string[]): boolean {
+  return patterns.some((p) => (p.endsWith('*') ? name.startsWith(p.slice(0, -1)) : name === p));
+}
+
 export class AgentSessionManager {
   private activeTurns: Map<string, { turnId: string; abortController: AbortController }> = new Map();
   private states: Map<string, AgentRuntimeState> = new Map();
+  private readonly toolExecution: 'off' | 'all';
 
   constructor(
     private ollamaClient: OllamaClient,
     private scheduler: PriorityScheduler,
     private mcpBridge: McpBridge,
-    private eventBroker: AgentEventBroker
-  ) {}
+    private eventBroker: AgentEventBroker,
+    options: SessionOptions = {}
+  ) {
+    this.toolExecution = options.toolExecution ?? 'off';
+  }
+
+  /**
+   * Build Ollama tool definitions for the tools this agent is allowed to use,
+   * using the tool list the MCP gateway reports. Returns [] when the agent has no tools
+   * or the gateway is unreachable.
+   */
+  private async buildToolDefinitions(manifest: AgentManifest, token?: string): Promise<unknown[]> {
+    if (!manifest.tools || manifest.tools.length === 0) return [];
+    const available = await this.mcpBridge.listTools(token);
+    return available
+      .filter((t) => toolMatches(t.name, manifest.tools))
+      .map((t) => ({
+        type: 'function',
+        function: {
+          name: t.name,
+          description: t.description ?? '',
+          parameters: t.inputSchema ?? { type: 'object', properties: {} },
+        },
+      }));
+  }
 
   /** Get current runtime state for an agent */
   getState(manifest: AgentManifest): AgentRuntimeState {
@@ -145,11 +182,13 @@ export class AgentSessionManager {
           if (signal.aborted) throw new Error('Turn aborted in queue');
 
           // Query Ollama
+          const toolDefs = await this.buildToolDefinitions(manifest, input.token);
           const ollamaRes = await this.ollamaClient.chat({
             model: manifest.model,
             messages,
             format: input.format === 'json' ? 'json' : undefined,
             temperature: manifest.temperature,
+            tools: toolDefs.length > 0 ? toolDefs : undefined,
             signal,
           });
 
@@ -175,8 +214,19 @@ export class AgentSessionManager {
                 data: { turnId, tool: toolName, args: toolArgs },
               });
 
+              // Guard: the model may only call tools this agent is allowed to use,
+              // and nothing runs unless PIAGENT_TOOL_EXECUTION=all.
+              if (!toolMatches(toolName, manifest.tools ?? [])) {
+                toolCallsExecuted.push({ tool: toolName, args: toolArgs, result: { error: 'tool not allowed for this agent' } });
+                continue;
+              }
+              if (this.toolExecution !== 'all') {
+                toolCallsExecuted.push({ tool: toolName, args: toolArgs, result: { skipped: 'tool execution disabled (PIAGENT_TOOL_EXECUTION=off)' } });
+                continue;
+              }
+
               try {
-                const res = await this.mcpBridge.callTool(toolName, toolArgs, input.token);
+                const res = await this.mcpBridge.callTool(toolName, toolArgs as Record<string, unknown>, input.token);
                 toolCallsExecuted.push({ tool: toolName, args: toolArgs, result: res });
 
                 this.eventBroker.emit({
