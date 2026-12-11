@@ -20,7 +20,8 @@
   },
   "files": [
     "dist",
-    "bin"
+    "bin",
+    "openapi"
   ],
   "dependencies": {
     "@fastify/cors": "^10.0.2",
