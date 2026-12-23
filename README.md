@@ -77,3 +77,11 @@ Environment variables (or `.env`):
 | `DEFAULT_MODEL` | `llama3.2:latest` | Fallback model if omitted |
 | `MCP_SERVER_URL` | `http://localhost:3600/mcp` | picontrol-mcp server endpoint |
 | `PIAGENT_CONFIG_DIR` | `~/.config/piagent` | Data directory for `agents.json` |
+
+## Access levels
+
+Shared contract: piecosystem `docs/access-levels.md`. Five levels: view, content-creation, operate, setup, admin.
+
+- `PIAGENT_KEY_<LEVEL>` holds one key per level. `PIAGENT_ACCESS_ENFORCE`: `off` (default, unchanged), `log`, `on`.
+- Creating, chatting, messaging, stopping and interrupting agents are operate. Editing and deleting agent definitions are setup.
+- `/health` stays open.
