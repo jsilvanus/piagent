@@ -1,3 +1,5 @@
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import * as readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import { loadConfig } from '../config.js';
@@ -279,7 +281,21 @@ export async function runTerminalChat() {
 }
 
 // Execute if run directly
-if (process.argv[1]?.endsWith('chat.ts') || process.argv[1]?.endsWith('chat.js') || process.argv[1]?.endsWith('piagent-chat.mjs')) {
+/**
+ * True when this file is the script that was run. Compares real paths, so a symlink
+ * such as ~/.local/bin/<name> -> this file still starts the CLI.
+ */
+function isMainModule(): boolean {
+  const arg = process.argv[1];
+  if (!arg) return false;
+  try {
+    return realpathSync(arg) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isMainModule()) {
   runTerminalChat().catch(err => {
     console.error('Terminal chat error:', err);
     process.exit(1);
